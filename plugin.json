@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "novelai",
   "name": "NovelAI 出图",
-  "version": "1.2.0",
+  "version": "1.0.1",
   "author": "storyAura",
   "description": "用 NovelAI 替 Penna 出图,可接官方或 Takoma 等兼容站点",
   "homepage": "https://github.com/storyAura/Penna-NovelAI",
