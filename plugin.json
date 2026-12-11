@@ -121,6 +121,7 @@
   "backend": {
     "name": "NovelAI",
     "queue": "own",
+    "emphasis": "nai",
     "settings": ["model", "size", "quality"],
     "folds": [
       { "label": { "zh": "负面提示词", "zh-Hant": "負面提示詞", "en": "Negative prompt" }, "settings": ["uc_preset", "uc"] },
