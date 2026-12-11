@@ -14,6 +14,7 @@ import zipfile
 # 1×1 的 PNG。
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
 seen = []
+heads = []
 encoded = []
 
 
@@ -37,6 +38,12 @@ class FakeNai(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b'VIBE' + str(body['information_extracted']).encode())
             return
         seen.append(body)
+        heads.append(dict(self.headers))
+        if body.get('input') == 'no quota':
+            self.send_response(402)
+            self.end_headers()
+            self.wfile.write(b'{"statusCode":402,"message":"Insufficient quota","error_code":"E_QUOTA"}')
+            return
         # 提示词是 busy 的头两次回 429(这个账号正在出另一张),是 broken 的回 500。
         if body.get('input') == 'busy' and sum(1 for b in seen if b.get('input') == 'busy') < 3:
             self.send_response(429)
@@ -72,7 +79,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 proc = subprocess.Popen(
     [sys.executable, os.path.join(here, 'main.py')],
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-    env={**os.environ, 'NAI_BASE_URL': f'http://127.0.0.1:{server.server_port}', 'PENNA_DATA_DIR': data,
+    env={**os.environ, 'NAI_BASE_URL': f'http://127.0.0.1:{server.server_port}',
+         'TAKOMA_BASE_URL': f'http://127.0.0.1:{server.server_port}', 'PENNA_DATA_DIR': data,
          'PENNA_LANG': 'zh', 'PYTHONIOENCODING': 'utf-8', 'NAI_RETRY_WAIT': '0'})
 
 
@@ -300,6 +308,34 @@ try:
     assert failed and '令牌' in text, text
     failed, text = generate(6, prompt='x', settings={})
     assert failed and 'Token' in text, text
+    # 官方站点不带 Idempotency-Key。
+    assert 'Idempotency-Key' not in heads[-1], heads[-1]
+
+    # Takoma:同一套请求,令牌是登录码;带 Idempotency-Key,打开「额度用完后扣 Anlas」时带 X-Takoma-N5-Paid。
+    tk = {'site': 'takoma', 'takoma_token': 'pst-good', 'quality': False}
+    failed, text = generate(60, prompt='1girl', settings={**tk, 'takoma_paid': True})
+    assert not failed, text
+    assert heads[-1].get('Idempotency-Key') and heads[-1].get('X-Takoma-N5-Paid') == '1', heads[-1]
+    generate(61, prompt='1girl', settings=tk)
+    assert 'X-Takoma-N5-Paid' not in heads[-1], heads[-1]
+    failed, text = generate(62, prompt='x', settings={'site': 'takoma', 'token': 'pst-good'})
+    assert failed and 'Takoma 登录码' in text, text
+    failed, text = generate(63, prompt='x', settings={'site': 'takoma', 'takoma_token': 'pst-bad'})
+    assert failed and text.startswith('Takoma 不认这个登录码'), text
+    failed, text = generate(64, prompt='no quota', settings=tk)
+    assert failed and text.startswith('Takoma 的额度或 Anlas 不够') and '(402: Insufficient quota)' in text, text
+    SUB.update(tier=0, trainingStepsLeft={'fixedTrainingStepsLeft': 500, 'purchasedTrainingSteps': 0})
+    got = rpc(65, 'tools/call', {'name': 'hook_backend_status', 'arguments': {'settings': tk}})
+    assert json.loads(got['content'][0]['text'])['text'] == 'Takoma · Anlas 500 · 有套餐 · 这张用套餐额度', got
+
+    # 自定义站点:填接口地址,用 token;没填地址或不像网址先说清楚。
+    url = f'http://127.0.0.1:{server.server_port}/'
+    failed, text = generate(66, prompt='1girl', settings={'site': 'custom', 'base_url': url, 'token': 'pst-good',
+                                                          'quality': False})
+    assert not failed and heads[-1].get('Idempotency-Key'), text
+    for bad in ('', 'api.example.com'):
+        failed, text = generate(67, prompt='x', settings={'site': 'custom', 'base_url': bad, 'token': 'pst-good'})
+        assert failed and '接口地址' in text, text
     print('ok')
 finally:
     proc.kill()

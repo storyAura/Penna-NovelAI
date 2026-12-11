@@ -17,14 +17,20 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 import zipfile
 
 # stdout 只给 MCP 用,别的输出都进插件日志。
 _mcp_out, sys.stdout = sys.stdout, sys.stderr
 
-# 测试时换成假的服务器(server/check.py)。
-BASE = os.environ.get('NAI_BASE_URL', 'https://image.novelai.net').rstrip('/')
+# 站点:NovelAI 官方,或兼容它接口的站(只换地址和令牌,请求和回复照官方)。
+# 每个站:名字、地址、令牌存在哪个设置项。测试时地址换成假的服务器(server/check.py)。
+SITES = {
+    'novelai': ('NovelAI', os.environ.get('NAI_BASE_URL', 'https://image.novelai.net'), 'token'),
+    'takoma': ('Takoma', os.environ.get('TAKOMA_BASE_URL', 'https://api.takoma.app'), 'takoma_token'),
+}
 LANG = os.environ.get('PENNA_LANG', 'zh')
 EN = LANG in ('en', 'ja')
 HANT = LANG == 'zh-Hant'
@@ -418,7 +424,7 @@ def vibes_of(s, model):
     return vibes, sum(1 for v in vibes if not os.path.isfile(vibe_key(v, model)[0]))
 
 
-def vibe(s, model, token):
+def vibe(s, model, site):
     """氛图转移写成请求里的字段。"""
     vibes, _ = vibes_of(s, model)
     if not vibes:
@@ -428,7 +434,7 @@ def vibe(s, model, token):
         cache, info = vibe_key(v, model)
         if not os.path.isfile(cache):
             image = prep([{'path': str(v['image']).strip(), 'how': 'fit'}])[0]
-            data = post('/ai/encode-vibe', {'image': image, 'information_extracted': info, 'model': model}, token, 120)
+            data = post(site, '/ai/encode-vibe', {'image': image, 'information_extracted': info, 'model': model}, 120)
             os.makedirs(VIBES, exist_ok=True)
             with open(cache, 'wb') as f:
                 f.write(data)
@@ -483,9 +489,42 @@ def setting(s, key, default=''):
     return default if v is None or v == '' else v
 
 
-def payload(prompt, width, height, s, draft=None, token=''):
+class Site:
+    """这次出图连哪个站:key、给人看的名字、地址、令牌、多带的请求头。"""
+
+    def __init__(self, s):
+        self.key = str(setting(s, 'site', 'novelai'))
+        if self.key == 'custom':
+            self.base = str(setting(s, 'base_url', '')).strip().rstrip('/')
+            self.name = urllib.parse.urlparse(self.base).hostname or say('自定义站点', 'Custom site', '自訂站點')
+            token_key = 'token'
+        else:
+            self.key = self.key if self.key in SITES else 'novelai'
+            self.name, base, token_key = SITES[self.key]
+            self.base = base.rstrip('/')
+        self.token = str(setting(s, token_key, os.environ.get('PENNA_SETTING_' + token_key.upper(), ''))).strip()
+        # Takoma:额度用完时默认回 402 停下;带这个头改成按张扣 Anlas。
+        self.headers = {'X-Takoma-N5-Paid': '1'} if self.key == 'takoma' and on(s, 'takoma_paid', False) else {}
+
+    def missing(self):
+        """缺地址或令牌时给人看的话;齐了是空串。"""
+        if not re.match(r'https?://', self.base):
+            return say('在插件卡片里填「接口地址」(https:// 开头)', 'Enter the API address (starting with https://) in the plugin card',
+                       '在外掛卡片裡填「介面位址」(https:// 開頭)')
+        if self.token:
+            return ''
+        if self.key == 'takoma':
+            return say('在「设置 → 实验性功能 → 插件」的 NovelAI 卡片里填 Takoma 登录码',
+                       'Enter the Takoma login code in the NovelAI card under Settings → Experimental → Plugins',
+                       '在「設定 → 實驗性功能 → 外掛」的 NovelAI 卡片裡填 Takoma 登入碼')
+        return say('在「设置 → 实验性功能 → 插件」的 NovelAI 卡片里填 Persistent API Token',
+                   'Enter the Persistent API Token in the NovelAI card under Settings → Experimental → Plugins',
+                   '在「設定 → 實驗性功能 → 外掛」的 NovelAI 卡片裡填 Persistent API Token')
+
+
+def payload(prompt, width, height, s, draft=None, site=None):
     """出图请求,字段照 NovelAI 网页版现在发的写(对照 Aaalice233/Aaalice_NAI_Launcher 的请求)。
-    [token] 只在要给氛图编码时用到。"""
+    [site] 只在要给氛图编码时用到。"""
     model = str(setting(s, 'model', 'V4.5 Full'))
     model = MODELS.get(model, model)
     v5 = 'diffusion-5' in model
@@ -544,7 +583,7 @@ def payload(prompt, width, height, s, draft=None, token=''):
         'tag_hint_uc_preset': UC_HINT[preset],
     }
     params.update(reference(s, model))
-    params.update(vibe(s, model, token))
+    params.update(vibe(s, model, site or Site(s)))
     base = img2img(s, w, h, seed)
     if base:
         params.update(base)
@@ -556,67 +595,105 @@ def payload(prompt, width, height, s, draft=None, token=''):
     return {'input': text, 'model': model, 'action': 'img2img' if base else 'generate', 'parameters': params}
 
 
-def why(code, body):
-    """NovelAI 的错误换成人话:是什么事、该怎么办;后面带上它的原文(截短)。"""
+def why(code, body, site):
+    """站点的错误换成人话:是什么事、该怎么办;后面带上它的原文(截短)。"""
     try:
         message = json.loads(body).get('message') or body
     except (ValueError, AttributeError):
         message = body
     message = ' '.join(str(message).split())[:160]
     tail = f'({code}: {message})' if message else f'({code})'
+    n = site.name
     known = {
-        400: say('NovelAI 不接受这份设置,检查尺寸、步数和参考图', 'NovelAI rejected these settings; check size, steps and reference images',
-                 'NovelAI 不接受這份設定,檢查尺寸、步數和參考圖'),
-        401: say('NovelAI 不认这个令牌:在「设置 → 实验性功能 → 插件」重新填 Persistent API Token',
-                 'NovelAI rejected the token: enter the Persistent API Token again under Settings → Experimental → Plugins',
-                 'NovelAI 不認這個令牌:在「設定 → 實驗性功能 → 外掛」重新填 Persistent API Token'),
+        400: say(f'{n} 不接受这份设置,检查尺寸、步数和参考图', f'{n} rejected these settings; check size, steps and reference images',
+                 f'{n} 不接受這份設定,檢查尺寸、步數和參考圖'),
+        401: say(f'{n} 不认这个令牌:在「设置 → 实验性功能 → 插件」重新填 Persistent API Token',
+                 f'{n} rejected the token: enter the Persistent API Token again under Settings → Experimental → Plugins',
+                 f'{n} 不認這個令牌:在「設定 → 實驗性功能 → 外掛」重新填 Persistent API Token'),
         402: say('Anlas 不够,或这个功能要订阅', 'Not enough Anlas, or this needs a subscription', 'Anlas 不夠,或這個功能要訂閱'),
-        409: say('NovelAI 说这个账号有冲突,稍后再试', 'NovelAI reports an account conflict; try again shortly',
-                 'NovelAI 說這個帳號有衝突,稍後再試'),
-        429: say('这个账号正在别处出图(NovelAI 同时只能出一张),等它出完再试',
-                 'This account is generating elsewhere (NovelAI allows one image at a time); try again when it finishes',
-                 '這個帳號正在別處出圖(NovelAI 同時只能出一張),等它出完再試'),
-        500: say('NovelAI 出错了:多半是请求里有它不认的内容(换个模型或关掉参考图试试),也可能是它暂时有问题',
-                 'NovelAI failed: usually something in the request it does not accept (try another model or turn '
+        409: say(f'{n} 说这个账号有冲突,稍后再试', f'{n} reports an account conflict; try again shortly',
+                 f'{n} 說這個帳號有衝突,稍後再試'),
+        429: say(f'这个账号正在别处出图({n} 同时只能出一张),等它出完再试',
+                 f'This account is generating elsewhere ({n} allows one image at a time); try again when it finishes',
+                 f'這個帳號正在別處出圖({n} 同時只能出一張),等它出完再試'),
+        500: say(f'{n} 出错了:多半是请求里有它不认的内容(换个模型或关掉参考图试试),也可能是它暂时有问题',
+                 f'{n} failed: usually something in the request it does not accept (try another model or turn '
                  'reference images off), or a temporary problem on its side',
-                 'NovelAI 出錯了:多半是請求裡有它不認的內容(換個模型或關掉參考圖試試),也可能是它暫時有問題'),
+                 f'{n} 出錯了:多半是請求裡有它不認的內容(換個模型或關掉參考圖試試),也可能是它暫時有問題'),
     }
-    busy = say('NovelAI 现在忙不过来,过一会儿再试', 'NovelAI is overloaded right now; try again in a moment',
-               'NovelAI 現在忙不過來,過一會兒再試')
-    return (known.get(code) or (busy if code in (502, 503, 504) else 'NovelAI')) + ' ' + tail
+    if site.key == 'takoma':
+        # 照 Takoma 的「API 限速与报错」。
+        known.update({
+            401: say('Takoma 不认这个登录码(填错、冻结或吊销):在插件卡片里重新填',
+                     'Takoma rejected the login code (wrong, frozen or revoked): enter it again in the plugin card',
+                     'Takoma 不認這個登入碼(填錯、凍結或吊銷):在外掛卡片裡重新填'),
+            402: say('Takoma 的额度或 Anlas 不够:等额度恢复,或在插件卡片打开「额度用完后扣 Anlas」',
+                     'Takoma quota or Anlas ran out: wait for it to recover, or turn on "Spend Anlas when quota runs out"',
+                     'Takoma 的額度或 Anlas 不夠:等額度恢復,或在外掛卡片打開「額度用完後扣 Anlas」'),
+            403: say('这个登录码的套餐不含 API', 'This login code\'s plan has no API access', '這個登入碼的套餐不含 API'),
+            429: say('Takoma 限速中(出得太密、冷却或连续报错暂停),过一会儿再试',
+                     'Takoma is rate limiting (too frequent, cooling down or paused after errors); try again later',
+                     'Takoma 限速中(出得太密、冷卻或連續報錯暫停),過一會兒再試'),
+            503: say('Takoma 暂时没有空闲名额,或排队已满,过一会儿再试',
+                     'Takoma has no free slot or the queue is full; try again later',
+                     'Takoma 暫時沒有空閒名額,或排隊已滿,過一會兒再試'),
+        })
+    busy = say(f'{n} 现在忙不过来,过一会儿再试', f'{n} is overloaded right now; try again in a moment',
+               f'{n} 現在忙不過來,過一會兒再試')
+    return (known.get(code) or (busy if code in (502, 503, 504) else n)) + ' ' + tail
 
 
 RETRY_WAIT = float(os.environ.get('NAI_RETRY_WAIT', '5'))
 
 
-def post(path, body, token, timeout):
-    """POST 给 NovelAI,返回回来的原始内容。429(这个账号正在出另一张)和 502–504 等一下再试,最多再试两次。"""
-    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), method='POST', headers={
-        'Authorization': 'Bearer ' + token,
-        'Content-Type': 'application/json',
-        'User-Agent': 'Penna-NovelAI/1.0',
-    })
-    for attempt in range(3):
+def _wait(e):
+    """429 / 5xx 等几秒:站点给了 Retry-After 照它(最多 60 秒),没给用 RETRY_WAIT。"""
+    try:
+        return min(float(e.headers.get('Retry-After')), 60)
+    except (TypeError, ValueError):
+        return RETRY_WAIT
+
+
+def _send(site, req, timeout, tries=3):
+    """发出请求,返回回来的原始内容。429(正在出另一张、限速)和 502–504 等一下再试,最多再试两次。"""
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             text = e.read().decode('utf-8', 'replace')
-            if e.code in (429, 502, 503, 504) and attempt < 2:
-                print(f'NovelAI {e.code},{RETRY_WAIT} 秒后再试', file=sys.stderr)
-                time.sleep(RETRY_WAIT)
+            if e.code in (429, 502, 503, 504) and attempt < tries - 1:
+                wait = _wait(e)
+                print(f'{site.name} {e.code},{wait} 秒后再试', file=sys.stderr)
+                time.sleep(wait)
                 continue
-            raise RuntimeError(why(e.code, text)) from None
+            raise RuntimeError(why(e.code, text, site)) from None
         except (socket.timeout, TimeoutError):
-            raise RuntimeError(say('NovelAI 太久没回应,这张没出成', 'NovelAI took too long to answer; no image was made',
-                                   'NovelAI 太久沒回應,這張沒出成')) from None
+            raise RuntimeError(say(f'{site.name} 太久没回应,这张没出成', f'{site.name} took too long to answer; no image was made',
+                                   f'{site.name} 太久沒回應,這張沒出成')) from None
         except urllib.error.URLError as e:
             if isinstance(e.reason, (socket.timeout, TimeoutError)):
-                raise RuntimeError(say('NovelAI 太久没回应,这张没出成',
-                                       'NovelAI took too long to answer; no image was made',
-                                       'NovelAI 太久沒回應,這張沒出成')) from None
-            raise RuntimeError(say('连不上 NovelAI,检查网络或代理:', 'Cannot reach NovelAI; check the network or proxy: ',
-                                   '連不上 NovelAI,檢查網路或代理:') + str(e.reason)) from None
+                raise RuntimeError(say(f'{site.name} 太久没回应,这张没出成',
+                                       f'{site.name} took too long to answer; no image was made',
+                                       f'{site.name} 太久沒回應,這張沒出成')) from None
+            raise RuntimeError(say(f'连不上 {site.name},检查网络、代理或接口地址:',
+                                   f'Cannot reach {site.name}; check the network, proxy or API address: ',
+                                   f'連不上 {site.name},檢查網路、代理或介面位址:') + str(e.reason)) from None
+
+
+def _headers(site):
+    h = {'Authorization': 'Bearer ' + site.token, 'User-Agent': 'Penna-NovelAI/1.0', **site.headers}
+    if site.key != 'novelai':
+        # 兼容站点按它去重:网络断了用同一个值重发不会重复扣费(重试时请求是同一个,值也不变)。
+        h['Idempotency-Key'] = uuid.uuid4().hex
+    return h
+
+
+def post(site, path, body, timeout):
+    """POST 给站点,返回回来的原始内容。"""
+    req = urllib.request.Request(site.base + path, data=json.dumps(body).encode(), method='POST',
+                                 headers={**_headers(site), 'Content-Type': 'application/json'})
+    return _send(site, req, timeout)
 
 
 # ---------------------------------------------------------------- Anlas
@@ -644,32 +721,26 @@ def cost(model, w, h, steps, refs, opus, v5_blocked, strength=1, encodes=0):
     return (0 if free else each) + 5 * refs + VIBE_COST * encodes
 
 
-def subscription(token):
-    req = urllib.request.Request(BASE + '/user/subscription', headers={
-        'Authorization': 'Bearer ' + token, 'User-Agent': 'Penna-NovelAI/1.0'})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(why(e.code, e.read().decode('utf-8', 'replace'))) from None
-    except (urllib.error.URLError, socket.timeout, TimeoutError) as e:
-        raise RuntimeError(say('连不上 NovelAI,检查网络或代理:', 'Cannot reach NovelAI; check the network or proxy: ',
-                               '連不上 NovelAI,檢查網路或代理:') + str(getattr(e, 'reason', e))) from None
+def subscription(site):
+    """余额和套餐;面板上的一行,不等不重试。"""
+    req = urllib.request.Request(site.base + '/user/subscription', headers=_headers(site))
+    return json.loads(_send(site, req, 15, tries=1))
 
 
 def hook_backend_status(settings=None, **_):
     """Penna 右侧栏 NovelAI 面板顶上的一行:Anlas 余额、会员等级、按眼前的设置这张预计花多少。"""
     s = settings or {}
-    token = str(setting(s, 'token', os.environ.get('PENNA_SETTING_TOKEN', ''))).strip()
-    if not token:
-        return {'text': say('先在设置页 NovelAI 卡片里填令牌', 'Enter the token in the NovelAI card in Settings first',
-                            '先在設定頁 NovelAI 卡片裡填令牌'),
-                'warn': True}
-    sub = subscription(token)
+    site = Site(s)
+    if site.missing():
+        return {'text': site.missing(), 'warn': True}
+    official = site.key == 'novelai'
+    sub = subscription(site)
     left = sub.get('trainingStepsLeft') or {}
     anlas = int(left.get('fixedTrainingStepsLeft') or 0) + int(left.get('purchasedTrainingSteps') or 0)
     tier = int(sub.get('tier') or 0)
-    opus = tier >= 3 and bool(sub.get('active'))
+    # 兼容站点(Takoma):有套餐时免费规格的图(≤ 1024×1024、≤ 28 步)用套餐额度,和 Opus 免费的规则一样。
+    # ponytail: 照 NovelAI 的字段读余额,没拿真登录码核对过 Takoma 回的样子;对不上时 Anlas 显示 0。
+    opus = (tier >= 3 or not official) and bool(sub.get('active'))
     usage = sub.get('usage') if isinstance(sub.get('usage'), dict) else None
     model = str(setting(s, 'model', 'V4.5 Full'))
     model = MODELS.get(model, model)
@@ -683,13 +754,15 @@ def hook_backend_status(settings=None, **_):
                  i2i_strength(s) if i2i else 1, encodes)
     # 一项一颗小标签(items);text 是同样的内容连成一句,给还不认 items 的 Penna。
     # tone:good 是绿的(这张免费),warn 是红的(不够、不接、不支持)。
-    items = [(f'Anlas {anlas:,}', ''),
-             (TIERS.get(tier, '?') if sub.get('active') else say('未订阅', 'No plan', '未訂閱'), '')]
+    plan = (TIERS.get(tier, '?') if official else say('有套餐', 'Plan active', '有套餐')) if sub.get('active') \
+        else say('未订阅', 'No plan', '未訂閱')
+    items = ([] if official else [(site.name, '')]) + [(f'Anlas {anlas:,}', ''), (plan, '')]
     if price is None:
         items.append((say('这张超过 140 Anlas,NovelAI 不接', 'Over 140 Anlas; NovelAI refuses it',
                           '這張超過 140 Anlas,NovelAI 不接'), 'warn'))
     elif price == 0:
-        items.append((say('这张免费', 'This image is free', '這張免費'), 'good'))
+        items.append((say('这张免费', 'This image is free', '這張免費') if official
+                      else say('这张用套餐额度', 'Uses plan quota', '這張用套餐額度'), 'good'))
     else:
         items.append((say(f'这张约 {price} Anlas', f'About {price} Anlas per image', f'這張約 {price} Anlas'),
                       'warn' if price > anlas else ''))
@@ -713,21 +786,20 @@ def hook_backend_status(settings=None, **_):
 
 def hook_generate(prompt='', width=None, height=None, settings=None, draft=None, **_):
     s = settings or {}
-    token = str(setting(s, 'token', os.environ.get('PENNA_SETTING_TOKEN', ''))).strip()
-    if not token:
-        raise RuntimeError(say('在「设置 → 实验性功能 → 插件」的 NovelAI 卡片里填 Persistent API Token',
-                               'Enter the Persistent API Token in the NovelAI card under Settings → Experimental → Plugins',
-                               '在「設定 → 實驗性功能 → 外掛」的 NovelAI 卡片裡填 Persistent API Token'))
-    body = payload(prompt, width, height, s, draft, token)
+    site = Site(s)
+    if site.missing():
+        raise RuntimeError(site.missing())
+    body = payload(prompt, width, height, s, draft, site)
     with _one:
-        data = post('/ai/generate-image', body, token, 240)
+        data = post(site, '/ai/generate-image', body, 240)
     # 回来的是一个 zip,里面是 image_0.png。
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = [n for n in z.namelist() if n.lower().endswith(('.png', '.webp', '.jpg'))]
             images = [z.read(n) for n in names]
     except zipfile.BadZipFile:
-        raise RuntimeError(say('NovelAI 返回的不是图片', 'NovelAI did not return an image', 'NovelAI 傳回的不是圖片')) from None
+        raise RuntimeError(say(f'{site.name} 返回的不是图片', f'{site.name} did not return an image',
+                               f'{site.name} 傳回的不是圖片')) from None
     os.makedirs(OUT, exist_ok=True)
     paths = []
     for i, img in enumerate(images):

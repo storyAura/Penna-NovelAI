@@ -2,9 +2,9 @@
   "apiVersion": 1,
   "id": "novelai",
   "name": "NovelAI 出图",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "storyAura",
-  "description": "用 NovelAI 替 Penna 出图:在右侧栏的 NovelAI 面板里打开「用 NovelAI 出图」",
+  "description": "用 NovelAI 替 Penna 出图,可接官方或 Takoma 等兼容站点",
   "homepage": "https://github.com/storyAura/Penna-NovelAI",
   "minPenna": "1.0.5",
 
@@ -16,7 +16,22 @@
   "permissions": ["image.backend"],
 
   "settings": [
-    { "key": "token", "label": { "zh": "Persistent API Token", "zh-Hant": "Persistent API Token", "en": "Persistent API Token" }, "type": "secret" },
+    { "key": "site", "label": { "zh": "站点", "zh-Hant": "站點", "en": "Site" }, "type": "choice",
+      "options": ["novelai", "takoma", "custom"],
+      "optionLabels": {
+        "zh": ["NovelAI 官方", "Takoma", "自定义"],
+        "zh-Hant": ["NovelAI 官方", "Takoma", "自訂"],
+        "en": ["NovelAI", "Takoma", "Custom"]
+      },
+      "default": "novelai" },
+    { "key": "base_url", "label": { "zh": "接口地址", "zh-Hant": "介面位址", "en": "API address" }, "type": "string", "default": "",
+      "when": { "site": "custom" } },
+    { "key": "token", "label": { "zh": "Persistent API Token", "zh-Hant": "Persistent API Token", "en": "Persistent API Token" }, "type": "secret",
+      "when": { "site": ["novelai", "custom"] } },
+    { "key": "takoma_token", "label": { "zh": "Takoma 登录码", "zh-Hant": "Takoma 登入碼", "en": "Takoma login code" }, "type": "secret",
+      "when": { "site": "takoma" } },
+    { "key": "takoma_paid", "label": { "zh": "额度用完后扣 Anlas", "zh-Hant": "額度用完後扣 Anlas", "en": "Spend Anlas when quota runs out" },
+      "type": "bool", "default": false, "when": { "site": "takoma" } },
     { "key": "model", "label": { "zh": "模型", "zh-Hant": "模型", "en": "Model" }, "type": "choice",
       "options": ["V5 Full", "V5 Curated", "V4.5 Full", "V4.5 Curated", "V4 Full", "V4 Curated"],
       "default": "V4.5 Full" },

@@ -24,6 +24,7 @@ Penna 反馈交流群(QQ 群):**1136061419**
 
 ## Features
 
+* **多个站点**:接 NovelAI 官方,也可接兼容 NovelAI 接口的站点。内置 [Takoma](https://takoma.app)(填登录码,用 Takoma 的套餐额度出图,可选额度用完后改扣 Anlas);其他兼容站点选「自定义」,填接口地址和令牌。
 * **Anlas 与预计花费**:面板顶上显示 Anlas 余额、会员等级,以及按眼前设置出一张的预计花费;Opus 会员出 1024×1024 以内、28 步以内的图显示「这张免费」,V5 另显示 Opus 免费额度还剩多少。
 * **模型与尺寸**:V5 / V4.5 / V4 的 Full 与 Curated,常用尺寸;区域控制、漫画分镜的画板尺寸优先。
 * **负面提示词**:负面预设和自己写的负面提示词。
@@ -33,7 +34,7 @@ Penna 反馈交流群(QQ 群):**1136061419**
 * **氛图转移**(V4、V4.5):几张氛图各调强度和信息提取。每张图头一次用要编码(2 Anlas),之后不再花。V5 没有氛图转移,用「风格」的精准参考;氛图和精准参考不能同时用。
 * **图生图**:选一张底图,调重绘幅度和噪点。
 * **采样**:步数、提示词相关度、采样器、种子、CFG 回调。
-* **令牌加密保存**:Persistent API Token 存进 Penna 加密的 keys.dat。
+* **令牌加密保存**:Persistent API Token 和 Takoma 登录码存进 Penna 加密的 keys.dat。
 
 ## Contents
 
@@ -51,6 +52,7 @@ Penna 反馈交流群(QQ 群):**1136061419**
 * [Penna](https://github.com/storyAura/Penna) 1.0.5-261206-13-dev 或更新版本
 * Python 3(命令行里能运行 `python`)。用到参考图、氛图、底图时要 Pillow:没装的话第一次用时自动从 PyPI 下载(约 7 MB),装进插件自己的数据文件夹,不动电脑上的 Python 环境
 * NovelAI 的 Persistent API Token:登录 novelai.net → User Settings → Account → Get Persistent API Token
+* 或 Takoma 的登录码(套餐要带「兼容 API」,见 [Takoma 的 API 接入说明](https://takoma.app/image/docs/#/api))
 
 ### Setup Instructions
 
@@ -60,7 +62,7 @@ Penna 反馈交流群(QQ 群):**1136061419**
    https://github.com/storyAura/Penna-NovelAI
    ```
    也可以从 [Releases](https://github.com/storyAura/Penna-NovelAI/releases) 下载 `novelai.zip`,拖进插件那一块。
-3. 点 NovelAI 卡片标题行的箭头,填 Persistent API Token。
+3. 点 NovelAI 卡片标题行的箭头,选「站点」:NovelAI 官方填 Persistent API Token,Takoma 填登录码,「自定义」填接口地址和令牌。
 
 ### Run Instructions
 
@@ -102,7 +104,9 @@ python server/check.py
 5. 面板上找不到氛图转移、贴合度、服装参考
    - 这几项只在有它的模型下显示:氛图转移是 V4、V4.5,贴合度是 V4.5,服装参考的开关是 V5。
 6. 出图报错
-   - 错误写在那一单出图上,先说是什么事、该怎么办,括号里是 NovelAI 的原话。这个账号正在网页上出图时(429),插件会等几秒自己再试两次。
+   - 错误写在那一单出图上,先说是什么事、该怎么办,括号里是站点的原话。这个账号正在网页上出图或被限速时(429),插件会等几秒自己再试两次;站点给了等待秒数(Retry-After)就照它等。
+7. Takoma 提示额度或 Anlas 不够(402)
+   - 套餐额度用完时 Takoma 默认停下。想继续按张扣 Anlas,在插件卡片打开「额度用完后扣 Anlas」。
 
 ## Contributing
 

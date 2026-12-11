@@ -24,6 +24,7 @@ Penna feedback and discussion group on QQ (Chinese): **1136061419**
 
 ## Features
 
+* **Multiple sites**: use NovelAI itself or a site with a NovelAI-compatible API. [Takoma](https://takoma.app) is built in (enter your login code to generate with your Takoma plan, optionally spending Anlas once the quota runs out); for any other compatible site pick **Custom** and enter its API address and token.
 * **Anlas and estimated cost**: the top of the panel shows your Anlas balance, plan, and the estimated cost of one image with the current settings. Opus images up to 1024×1024 and 28 steps show as free; V5 also shows how much of the Opus free quota is left.
 * **Models and sizes**: V5 / V4.5 / V4, Full and Curated, with common sizes; canvas sizes from Regional Control and Comic Storyboard take priority.
 * **Negative prompt**: a negative preset plus your own negative prompt.
@@ -33,7 +34,7 @@ Penna feedback and discussion group on QQ (Chinese): **1136061419**
 * **Vibe transfer** (V4, V4.5): several vibe images, each with strength and information extracted. An image is encoded the first time it is used (2 Anlas) and free afterwards. V5 has no vibe transfer; use a Style precise reference there. Vibe and precise reference cannot be combined.
 * **Image to image**: pick a source image and set strength and noise.
 * **Sampling**: steps, prompt guidance, sampler, seed and CFG rescale.
-* **Encrypted token**: the Persistent API Token is stored in Penna's encrypted keys.dat.
+* **Encrypted token**: the Persistent API Token and the Takoma login code are stored in Penna's encrypted keys.dat.
 
 ## Contents
 
@@ -51,6 +52,7 @@ Penna feedback and discussion group on QQ (Chinese): **1136061419**
 * [Penna](https://github.com/storyAura/Penna) 1.0.5-261206-13-dev or later
 * Python 3 (`python` runs from the command line). Reference, vibe and source images need Pillow: if it is missing, the plugin downloads it from PyPI on first use (about 7 MB) into its own data folder and leaves your Python environment alone
 * A NovelAI Persistent API Token: novelai.net → User Settings → Account → Get Persistent API Token
+* Or a Takoma login code (the plan must include the compatible API; see [Takoma's API guide](https://takoma.app/image/docs/#/api))
 
 ### Setup Instructions
 
@@ -60,7 +62,7 @@ Penna feedback and discussion group on QQ (Chinese): **1136061419**
    https://github.com/storyAura/Penna-NovelAI
    ```
    Alternatively, download `novelai.zip` from [Releases](https://github.com/storyAura/Penna-NovelAI/releases) and drop it onto the plugin area.
-3. Expand the NovelAI card with the arrow on its title row and enter the Persistent API Token.
+3. Expand the NovelAI card with the arrow on its title row and choose a **Site**: enter the Persistent API Token for NovelAI, the login code for Takoma, or the API address and token for **Custom**.
 
 ### Run Instructions
 
@@ -102,7 +104,9 @@ See [Releases](https://github.com/storyAura/Penna-NovelAI/releases). Plugins ins
 5. Vibe transfer, fidelity or the outfit switch is missing from the panel
    - They only show on models that have them: vibe transfer on V4 and V4.5, fidelity on V4.5, the outfit switch on V5.
 6. A generation fails
-   - The error is shown on that job: what happened and what to do, with NovelAI's own words in brackets. When the account is generating on the website (429), the plugin waits a few seconds and retries twice.
+   - The error is shown on that job: what happened and what to do, with the site's own words in brackets. When the account is generating on the website or rate limited (429), the plugin waits a few seconds and retries twice, following the site's Retry-After when it sends one.
+7. Takoma says the quota or Anlas ran out (402)
+   - Takoma stops when the plan quota is used up. To keep going and spend Anlas per image, turn on **Spend Anlas when quota runs out** in the plugin card.
 
 ## Contributing
 
