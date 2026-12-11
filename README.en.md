@@ -33,7 +33,8 @@ Penna feedback and discussion group on QQ (Chinese): **1136061419**
 * **Precise reference** (V4.5, V5): several reference images, each with its own use (Character, Style, Character & Style, Outfit) and strength; drop images in or paste with Ctrl+V. Outfit and **Prefer same outfit** are V5 only; fidelity is V4.5 only.
 * **Vibe transfer** (V4, V4.5): several vibe images, each with strength and information extracted. An image is encoded the first time it is used (2 Anlas) and free afterwards. V5 has no vibe transfer; use a Style precise reference there. Vibe and precise reference cannot be combined.
 * **Image to image**: pick a source image and set strength and noise.
-* **Sampling**: steps, prompt guidance, sampler, seed and CFG rescale.
+* **Sampling**: matches the website, with steps, prompt guidance, Variety+, seed, sampler, prompt guidance rescale and noise schedule.
+* **Own queue**: NovelAI images are sent one at a time, separate from the ComfyUI queue.
 * **Encrypted token**: the Persistent API Token and the Takoma login code are stored in Penna's encrypted keys.dat.
 
 ## Contents

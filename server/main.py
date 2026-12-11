@@ -522,6 +522,16 @@ class Site:
                    '在「設定 → 實驗性功能 → 外掛」的 NovelAI 卡片裡填 Persistent API Token')
 
 
+SCHEDULES = ('karras', 'exponential', 'polyexponential')
+
+
+def variety_sigma(model, w, h):
+    """网页上的「多样性+」:高噪声段跳过引导。V4.5、V5 按 0.05766、更早的按 0.01889 乘画面边长
+    (832×1216 时 58 / 19;照 NAIA2.0、ima2-gen 的写法)。"""
+    k = 0.05766 if ('4-5' in model or 'diffusion-5' in model) else 0.01889
+    return round(math.sqrt(w * h) * k, 4)
+
+
 def payload(prompt, width, height, s, draft=None, site=None):
     """出图请求,字段照 NovelAI 网页版现在发的写(对照 Aaalice233/Aaalice_NAI_Launcher 的请求)。
     [site] 只在要给氛图编码时用到。"""
@@ -545,6 +555,7 @@ def payload(prompt, width, height, s, draft=None, site=None):
     centers = [c.get('center') or {'x': 0.5, 'y': 0.5} for c in chars]
     sampler = str(setting(s, 'sampler', 'k_euler_ancestral'))
     sampler = SAMPLERS.get(sampler, sampler)
+    schedule = str(setting(s, 'noise_schedule', 'karras'))
 
     def captions(key):
         return [{'char_caption': c.get(key) or '', 'centers': [at]} for c, at in zip(chars, centers)]
@@ -566,9 +577,9 @@ def payload(prompt, width, height, s, draft=None, site=None):
         'legacy': False,
         'add_original_image': True,
         'cfg_rescale': number(setting(s, 'cfg_rescale', 0), 0, 0, 1),
-        'noise_schedule': 'karras',
+        'noise_schedule': schedule if schedule in SCHEDULES else 'karras',
         'legacy_v3_extend': False,
-        'skip_cfg_above_sigma': None,
+        'skip_cfg_above_sigma': variety_sigma(model, w, h) if on(s, 'variety', False) else None,
         'use_coords': coords,
         'normalize_reference_strength_multiple': True,
         'inpaintImg2ImgStrength': 1,

@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "novelai",
   "name": "NovelAI 出图",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "storyAura",
   "description": "用 NovelAI 替 Penna 出图,可接官方或 Takoma 等兼容站点",
   "homepage": "https://github.com/storyAura/Penna-NovelAI",
@@ -104,19 +104,23 @@
       "multiline": true, "default": "" },
 
     { "key": "steps", "label": { "zh": "步数", "zh-Hant": "步數", "en": "Steps" }, "type": "number", "min": 1, "max": 50, "default": 23 },
-    { "key": "scale", "label": { "zh": "提示词相关度", "zh-Hant": "提示詞相關度", "en": "Prompt guidance" }, "type": "number",
+    { "key": "scale", "label": { "zh": "提示词引导", "zh-Hant": "提示詞引導", "en": "Prompt guidance" }, "type": "number",
       "min": 0, "max": 10, "default": 5 },
+    { "key": "variety", "label": { "zh": "多样性+", "zh-Hant": "多樣性+", "en": "Variety+" }, "type": "bool", "default": false },
     { "key": "sampler", "label": { "zh": "采样器", "zh-Hant": "取樣器", "en": "Sampler" }, "type": "choice",
       "options": ["Euler Ancestral", "Euler", "DPM++ 2M", "DPM++ 2M SDE", "DPM++ 2S Ancestral", "DPM++ SDE"],
       "default": "Euler Ancestral" },
     { "key": "seed", "label": { "zh": "种子(0 为随机)", "zh-Hant": "種子(0 為隨機)", "en": "Seed (0 = random)" }, "type": "number",
       "min": 0, "max": 4294967295, "default": 0 },
-    { "key": "cfg_rescale", "label": { "zh": "CFG 回调", "zh-Hant": "CFG 回調", "en": "CFG rescale" }, "type": "number",
-      "min": 0, "max": 1, "default": 0 }
+    { "key": "cfg_rescale", "label": { "zh": "提示词引导重缩放", "zh-Hant": "提示詞引導重縮放", "en": "Prompt guidance rescale" }, "type": "number",
+      "min": 0, "max": 1, "default": 0 },
+    { "key": "noise_schedule", "label": { "zh": "噪声调度器", "zh-Hant": "噪聲調度器", "en": "Noise schedule" }, "type": "choice",
+      "options": ["karras", "exponential", "polyexponential"], "default": "karras" }
   ],
 
   "backend": {
     "name": "NovelAI",
+    "queue": "own",
     "settings": ["model", "size", "quality"],
     "folds": [
       { "label": { "zh": "负面提示词", "zh-Hant": "負面提示詞", "en": "Negative prompt" }, "settings": ["uc_preset", "uc"] },
@@ -125,7 +129,7 @@
       { "label": { "zh": "精准参考", "zh-Hant": "精準參考", "en": "Precise reference" }, "settings": ["refs"] },
       { "label": { "zh": "氛图转移", "zh-Hant": "氛圖轉移", "en": "Vibe transfer" }, "settings": ["vibes"] },
       { "label": { "zh": "图生图", "zh-Hant": "圖生圖", "en": "Image to image" }, "settings": ["i2i_image", "i2i_strength", "i2i_noise"] },
-      { "label": { "zh": "采样", "zh-Hant": "取樣", "en": "Sampling" }, "settings": ["steps", "scale", "sampler", "seed", "cfg_rescale"] }
+      { "label": { "zh": "采样", "zh-Hant": "取樣", "en": "Sampling" }, "settings": ["steps", "scale", "variety", "seed", "sampler", "cfg_rescale", "noise_schedule"] }
     ],
     "prompt": "出图用的是 NovelAI,它能给每个人物单独一段提示词。画面里有人物时,每个人物单独一段,段首标注写成【角色·人物名】,这段只写这个人物自己的外貌、服装、动作、表情;画面、场景、互动、光影、镜头写在别的段里。"
   }

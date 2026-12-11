@@ -162,6 +162,16 @@ try:
     assert params['negative_prompt'] == 'blurry, lowres, error, worst quality, bad quality, jpeg artifacts, very displeasing'
     assert params['sampler'] == 'k_dpmpp_2m' and params['ucPresetId'] == 'light'
     assert params['v4_prompt']['caption']['base_caption'] == '1girl, no text, best quality, very aesthetic, absurdres'
+    assert params['skip_cfg_above_sigma'] is None                       # 多样性+ 默认关
+    # 多样性+、噪声调度器照网页:V4 按 0.01889 乘边长,V4.5 / V5 按 0.05766(832×1216 时 19 / 58)。
+    generate(14, prompt='1girl', width=832, height=1216,
+             settings={'token': 'pst-good', 'model': 'V4 Full', 'variety': True, 'noise_schedule': 'exponential'})
+    params = seen[-1]['parameters']
+    assert round(params['skip_cfg_above_sigma']) == 19 and params['noise_schedule'] == 'exponential'
+    generate(15, prompt='1girl', width=832, height=1216,
+             settings={'token': 'pst-good', 'model': 'V5 Full', 'variety': 'true', 'noise_schedule': 'bogus'})
+    params = seen[-1]['parameters']
+    assert round(params['skip_cfg_above_sigma']) == 58 and params['noise_schedule'] == 'karras'
 
     # 面板上的模型名换成接口名;固定前后缀接在两头、质量词之前。
     generate(11, prompt='1girl', settings={'token': 'pst-good', 'model': 'V5 Curated', 'prefix': 'artist:abc',
